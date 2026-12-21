@@ -69,34 +69,49 @@ window.addEventListener('keyup', e => {
 // ---------- Procedural audio ----------
 let audio = null;
 function startAudio() {
-  if (audio) {
-    if (audio.ac.state !== 'running') audio.ac.resume().catch(() => {});
-    return;
+  if (!settings.sound) return;
+  if (!audio) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      const ac = new AC();
+      const master = ac.createGain(); master.gain.value = 0.5;
+      master.connect(ac.destination);
+      const filter = ac.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 500;
+      const engineGain = ac.createGain(); engineGain.gain.value = 0.12;
+      const o1 = ac.createOscillator(), o2 = ac.createOscillator();
+      o1.type = 'sawtooth'; o2.type = 'sawtooth'; o1.frequency.value = 70; o2.frequency.value = 73;
+      o1.connect(filter); o2.connect(filter); filter.connect(engineGain); engineGain.connect(master);
+      o1.start(); o2.start();
+      const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const noise = ac.createBufferSource(); noise.buffer = buf; noise.loop = true;
+      const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.6;
+      const ng = ac.createGain(); ng.gain.value = 0.05;
+      noise.connect(nf); nf.connect(ng); ng.connect(master); noise.start();
+      audio = { ac, master, o1, o2, ng };
+      ac.onstatechange = () => {
+        // Some mobile browsers leave a newly-created context suspended until
+        // another trusted user gesture. The gesture handlers below retry resume().
+        if (ac.state === 'running') updateAudio(plane.turn);
+      };
+    } catch (e) { audio = null; return; }
   }
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return;
-  try {
-    const ac = new AC();
-    const master = ac.createGain(); master.gain.value = settings.sound ? 0.5 : 0;
-    master.connect(ac.destination);
-    const filter = ac.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 500;
-    const engineGain = ac.createGain(); engineGain.gain.value = 0.12;
-    const o1 = ac.createOscillator(), o2 = ac.createOscillator();
-    o1.type = 'sawtooth'; o2.type = 'sawtooth'; o1.frequency.value = 70; o2.frequency.value = 73;
-    o1.connect(filter); o2.connect(filter); filter.connect(engineGain); engineGain.connect(master);
-    o1.start(); o2.start();
-    const buf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    const noise = ac.createBufferSource(); noise.buffer = buf; noise.loop = true;
-    const nf = ac.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 900; nf.Q.value = 0.6;
-    const ng = ac.createGain(); ng.gain.value = 0.05;
-    noise.connect(nf); nf.connect(ng); ng.connect(master); noise.start();
-    audio = { ac, master, o1, o2, ng };
-    // resume() is called immediately from the initiating pointer gesture below.
-    ac.resume().catch(() => {});
-  } catch (e) { audio = null; }
+  // Call resume synchronously while handling the user's trusted gesture.
+  if (audio && audio.ac.state !== 'running') {
+    try { audio.ac.resume().catch(() => {}); } catch (e) {}
+  }
 }
+function unlockAudioFromGesture() {
+  if (settings.sound && (!audio || audio.ac.state !== 'running')) startAudio();
+}
+// Capture the first interaction before the Start control handles it. Retrying on
+// pointer release/click covers mobile browsers that reject resume() on pointerdown.
+document.addEventListener('pointerdown', unlockAudioFromGesture, true);
+document.addEventListener('pointerup', unlockAudioFromGesture, true);
+document.addEventListener('click', unlockAudioFromGesture, true);
+document.addEventListener('keydown', unlockAudioFromGesture, true);
 function updateAudio(turn) {
   if (!audio) return;
   const t = audio.ac.currentTime;
@@ -120,7 +135,7 @@ const plane = { x: 0, y: 0, heading: -Math.PI / 2, bank: 0, turn: 0 };
 const TURN_EASE = 9;
 let trail = [], trailTimer = 0;
 let missiles = [], particles = [], spawnTimer = 0, elapsed = 0;
-let running = false, crashed = false, last = performance.now(), shake = 0;
+let running = false, crashed = false, last = performance.now(), shake = 0, dangerFlash = 0;
 let bestTime = 0;
 try { bestTime = Number(localStorage.getItem('planeEvasionBest') || 0) || 0; } catch (e) {}
 
@@ -215,6 +230,7 @@ function addExplosion(x, y, count, power) {
 }
 function updateMissiles(dt) {
   const cfg = DIFFICULTY[settings.difficulty];
+  let closestDistance = Infinity;
   spawnTimer -= dt;
   if (spawnTimer <= 0) {
     spawnMissile();
@@ -235,10 +251,16 @@ function updateMissiles(dt) {
     m.x += Math.cos(m.heading) * m.speed * dt;
     m.y += Math.sin(m.heading) * m.speed * dt;
     const dx = m.x - plane.x, dy = m.y - plane.y;
-    if (dx * dx + dy * dy < 23 * 23) { crash(); return; }
+    const distance = Math.hypot(dx, dy);
+    if (distance < closestDistance) closestDistance = distance;
+    if (distance < 23) { crash(); return; }
     const far = Math.max(VW, VH) * 1.7;
     if (m.life <= 0 || Math.abs(dx) > far || Math.abs(dy) > far) missiles.splice(i, 1);
   }
+  // A short red pulse signals missiles that are dangerously close without
+  // obscuring the aircraft or remaining permanently on screen.
+  if (closestDistance < 150) dangerFlash = Math.max(dangerFlash, (1 - closestDistance / 150) * 0.42);
+  dangerFlash = Math.max(0, dangerFlash - dt * 1.8);
 }
 function drawMissile(m, camX, camY) {
   const sx = m.x - camX + W / 2, sy = m.y - camY + H / 2;
@@ -296,7 +318,7 @@ function updateHud() {
 function resetGame() {
   plane.x = 0; plane.y = 0; plane.heading = -Math.PI / 2; plane.bank = 0; plane.turn = 0;
   trail = []; trailTimer = 0; missiles = []; particles = []; elapsed = 0; spawnTimer = DIFFICULTY[settings.difficulty].firstDelay;
-  shake = 0; crashed = false; updateHud();
+  shake = 0; dangerFlash = 0; crashed = false; updateHud();
 }
 function crash() {
   if (crashed) return;
@@ -314,10 +336,9 @@ function crash() {
 }
 function begin() {
   if (panelEl.classList.contains('open')) return;
+  // The document-level gesture handler normally unlocks audio first; retry here
+  // as a fallback for keyboard activation and browsers with unusual event ordering.
   startAudio();
-  // Calling resume directly in the user's tap/keypress gesture fixes browsers that
-  // create AudioContext in a suspended state and otherwise wait for another gesture.
-  if (audio && audio.ac.state !== 'running') audio.ac.resume().catch(() => {});
   crashEl.classList.add('hidden'); titleEl.classList.add('hidden');
   if (crashed) resetGame();
   running = true; last = performance.now();
@@ -354,6 +375,10 @@ function render() {
   ctx.restore();
   // Warning arrows remain screen-aligned and readable outside the world zoom transform.
   drawWarnings(camX, camY);
+  if (dangerFlash > 0) {
+    ctx.fillStyle = 'rgba(220, 25, 35,' + dangerFlash + ')';
+    ctx.fillRect(0, 0, W, H);
+  }
 }
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05); last = now;
@@ -375,6 +400,7 @@ for (const k in fields) {
 }
 $('sound').addEventListener('change', () => {
   settings.sound = $('sound').checked; saveSettings();
+  if (settings.sound) startAudio();
   if (audio) audio.master.gain.setTargetAtTime(settings.sound ? 0.5 : 0, audio.ac.currentTime, 0.05);
 });
 $('difficulty').addEventListener('change', () => {
