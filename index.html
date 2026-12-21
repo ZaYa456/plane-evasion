@@ -6,79 +6,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#3d8fd6">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #3d8fd6; overscroll-behavior: none; }
-  canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; }
-  #title, #crash {
-    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 14px; color: #fff; font-family: Georgia, 'Times New Roman', serif; text-align: center;
-    background: rgba(20, 60, 110, 0.35); -webkit-tap-highlight-color: transparent; padding: 24px;
-  }
-  #title h1, #crash h1 { margin: 0; font-size: 44px; font-weight: 700; letter-spacing: 1px; text-shadow: 0 2px 12px rgba(0,40,90,.5); }
-  #title p, #crash p { margin: 0; font-size: 18px; opacity: .9; }
-  #title.hidden, #crash.hidden { display: none; }
-  #gear {
-    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); right: 12px; z-index: 5;
-    width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer;
-    background: rgba(255,255,255,.85); color: #24476b; font-size: 24px; line-height: 44px; padding: 0;
-  }
-  #settings {
-    position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center;
-    background: rgba(15, 40, 75, .55); font-family: Georgia, 'Times New Roman', serif;
-  }
-  #settings.open { display: flex; }
-  #panel {
-    width: min(88vw, 360px); max-height: 88vh; overflow-y: auto; background: #f4f8fc; color: #1d3a5a;
-    border-radius: 14px; padding: 22px; box-shadow: 0 10px 40px rgba(0,30,70,.4);
-  }
-  #panel h2 { margin: 0 0 16px; font-size: 24px; }
-  #panel label { display: block; margin: 14px 0 6px; font-size: 16px; }
-  #panel label span { float: right; color: #4a6e94; }
-  #panel input[type=range], #panel select { width: 100%; }
-  #panel select { padding: 9px; border: 1px solid #b8cadd; border-radius: 8px; background: white; color: #1d3a5a; font: inherit; }
-  #panel .row { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; font-size: 16px; }
-  #panel button.main, #crash button {
-    width: 100%; margin-top: 22px; padding: 12px; border: 0; border-radius: 10px;
-    background: #2f7fd1; color: #fff; font: inherit; font-size: 18px; cursor: pointer;
-  }
-  #crash { z-index: 4; background: rgba(12, 30, 55, .48); }
-  #crash button { width: min(260px, 80vw); }
-  #hud { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 15px); left: 14px; z-index: 2; color: white;
-    font: 600 14px/1.5 system-ui, sans-serif; text-shadow: 0 1px 5px rgba(0,30,70,.8); pointer-events: none; }
+html,body{margin:0;height:100%;overflow:hidden;background:#3d8fd6;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none;-webkit-user-select:none;user-select:none}
+#title,#crash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;font-family:Georgia,'Times New Roman',serif;text-align:center;background:rgba(20,60,110,.35);-webkit-tap-highlight-color:transparent;padding:24px}
+#title h1,#crash h1{margin:0;font-size:44px;font-weight:700;letter-spacing:1px;text-shadow:0 2px 12px rgba(0,40,90,.5)}#title p,#crash p{margin:0;font-size:18px;opacity:.9}#title.hidden,#crash.hidden{display:none}
+#gear{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);right:12px;z-index:5;width:44px;height:44px;border-radius:50%;border:0;cursor:pointer;background:rgba(255,255,255,.85);color:#24476b;font-size:24px;line-height:44px;padding:0}
+#settings{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(15,40,75,.55);font-family:Georgia,'Times New Roman',serif}#settings.open{display:flex}
+#panel{width:min(88vw,360px);max-height:88vh;overflow-y:auto;background:#f4f8fc;color:#1d3a5a;border-radius:14px;padding:22px;box-shadow:0 10px 40px rgba(0,30,70,.4)}#panel h2{margin:0 0 16px;font-size:24px}#panel label{display:block;margin:14px 0 6px;font-size:16px}#panel label span{float:right;color:#4a6e94}#panel input[type=range],#panel select{width:100%}#panel select{padding:9px;border:1px solid #b8cadd;border-radius:8px;background:white;color:#1d3a5a;font:inherit}#panel .row{display:flex;align-items:center;justify-content:space-between;margin-top:16px;font-size:16px}
+#panel button.main,#crash button{width:100%;margin-top:22px;padding:12px;border:0;border-radius:10px;background:#2f7fd1;color:#fff;font:inherit;font-size:18px;cursor:pointer}#crash{z-index:4;background:rgba(12,30,55,.48)}#crash button{width:min(260px,80vw)}
+#hud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 15px);left:14px;z-index:2;color:white;font:600 14px/1.5 system-ui,sans-serif;text-shadow:0 1px 5px rgba(0,30,70,.8);pointer-events:none}
 </style>
 </head>
 <body>
 <canvas id="game"></canvas>
-<div id="title">
-  <h1>Plane Evasion</h1>
-  <p>Hold the left or right side of the screen to steer.</p>
-  <p><b>Tap to fly</b></p>
-</div>
-<div id="crash" class="hidden">
-  <h1>Aircraft lost</h1>
-  <p id="finalScore">Survived: 0:00</p>
-  <button id="restart">Fly again</button>
-</div>
+<div id="title"><h1>Plane Evasion</h1><p>Hold the left or right side of the screen to steer.</p><p><b>Tap to fly</b></p></div>
+<div id="crash" class="hidden"><h1>Aircraft lost</h1><p id="finalScore">Survived: 0:00</p><button id="restart">Fly again</button></div>
 <div id="hud"><div id="time">TIME 0:00</div><div id="best">BEST 0:00</div></div>
 <button id="gear" aria-label="Settings">&#9881;</button>
-<div id="settings">
-  <div id="panel">
-    <h2>Settings</h2>
-    <label>Camera distance <span id="zoomV"></span></label>
-    <input id="zoom" type="range" min="0.4" max="1" step="0.05">
-    <label>Turn speed <span id="turnV"></span></label>
-    <input id="turn" type="range" min="1.5" max="4" step="0.1">
-    <label>Plane speed <span id="speedV"></span></label>
-    <input id="speed" type="range" min="180" max="420" step="10">
-    <label>Difficulty</label>
-    <select id="difficulty">
-      <option value="relaxed">Relaxed</option>
-      <option value="moderate">Moderate</option>
-      <option value="intense">Intense</option>
-    </select>
-    <div class="row"><span>Sound</span><input id="sound" type="checkbox"></div>
-    <button class="main" id="close">Resume</button>
-  </div>
-</div>
+<div id="settings"><div id="panel"><h2>Settings</h2>
+<label>Camera distance <span id="zoomV"></span></label><input id="zoom" type="range" min="0.4" max="1" step="0.05">
+<label>Turn speed <span id="turnV"></span></label><input id="turn" type="range" min="1.5" max="4" step="0.1">
+<label>Plane speed <span id="speedV"></span></label><input id="speed" type="range" min="180" max="420" step="10">
+<label>Difficulty</label><select id="difficulty"><option value="relaxed">Relaxed</option><option value="moderate">Moderate</option><option value="intense">Intense</option></select>
+<label>Missile speed <span id="missileSpeedV"></span></label><input id="missileSpeed" type="range" min="80" max="150" step="5">
+<label>Missile frequency</label><select id="missileFrequency"><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select>
+<div class="row"><span>Sound</span><input id="sound" type="checkbox"></div><button class="main" id="close">Resume</button></div></div>
 <script src="game.js"></script>
-</body>
-</html>
+</body></html>
