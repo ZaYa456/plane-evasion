@@ -15,6 +15,15 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// ---------- Settings (saved on this device) ----------
+const DEFAULTS = { zoom: 0.6, turn: 2.7, speed: 260, sound: true };
+const settings = Object.assign({}, DEFAULTS);
+try { Object.assign(settings, JSON.parse(localStorage.getItem('planeEvasionSettings') || '{}')); } catch (e) {}
+function saveSettings() {
+  try { localStorage.setItem('planeEvasionSettings', JSON.stringify(settings)); } catch (e) {}
+}
+let VW = 0, VH = 0; // visible world size after zoom
+
 // ---------- Input: left half = turn left, right half = turn right ----------
 const touches = new Map(); // pointerId -> -1 (left) or +1 (right)
 const keys = { left: false, right: false };
@@ -71,11 +80,12 @@ function startAudio() {
   noise.connect(nf); nf.connect(ng); ng.connect(master);
   noise.start();
 
-  audio = { ac, o1, o2, filter, ng };
+  audio = { ac, master, o1, o2, filter, ng };
 }
 function updateAudio(turn) {
   if (!audio) return;
   const t = audio.ac.currentTime;
+  audio.master.gain.setTargetAtTime(settings.sound ? 0.5 : 0, t, 0.05);
   const f = 70 + Math.abs(turn) * 14; // engine strains slightly in a turn
   audio.o1.frequency.setTargetAtTime(f, t, 0.1);
   audio.o2.frequency.setTargetAtTime(f * 1.04, t, 0.1);
@@ -84,8 +94,7 @@ function updateAudio(turn) {
 
 // ---------- World ----------
 const plane = { x: 0, y: 0, heading: -Math.PI / 2, speed: 260, bank: 0, turn: 0 };
-const TURN_RATE = 1.9;   // radians per second at full input
-const TURN_EASE = 7;     // how quickly the turn input ramps up/down
+const TURN_EASE = 9;     // how quickly the turn input ramps up/down
 const trail = [];
 
 // Parallax cloud layers. A smaller "depth" means the layer moves more slowly.
@@ -117,10 +126,10 @@ function drawCloud(x, y, r, alpha, seed) {
 function drawClouds(layerIndex, camX, camY) {
   const L = LAYERS[layerIndex];
   const cx = camX * L.depth, cy = camY * L.depth;
-  const x0 = Math.floor((cx - W / 2 - L.size[1]) / L.cell);
-  const x1 = Math.floor((cx + W / 2 + L.size[1]) / L.cell);
-  const y0 = Math.floor((cy - H / 2 - L.size[1]) / L.cell);
-  const y1 = Math.floor((cy + H / 2 + L.size[1]) / L.cell);
+  const x0 = Math.floor((cx - VW / 2 - L.size[1]) / L.cell);
+  const x1 = Math.floor((cx + VW / 2 + L.size[1]) / L.cell);
+  const y0 = Math.floor((cy - VH / 2 - L.size[1]) / L.cell);
+  const y1 = Math.floor((cy + VH / 2 + L.size[1]) / L.cell);
   for (let gx = x0; gx <= x1; gx++) {
     for (let gy = y0; gy <= y1; gy++) {
       if (hash(gx, gy, layerIndex + 1) > L.chance) continue;
@@ -201,8 +210,8 @@ function drawSpeedStreaks(camX, camY) {
   ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2;
   for (let i = 0; i < 10; i++) {
     const seed = Math.floor(performance.now() / 1000) * 10 + i;
-    const px = ((hash(i, 1, 5) * W * 1.4 - camX * 1.8) % (W * 1.4) + W * 1.4) % (W * 1.4) - W * 0.2;
-    const py = ((hash(i, 2, 5) * H * 1.4 - camY * 1.8) % (H * 1.4) + H * 1.4) % (H * 1.4) - H * 0.2;
+    const px = W / 2 - VW / 2 + ((hash(i, 1, 5) * VW * 1.4 - camX * 1.8) % (VW * 1.4) + VW * 1.4) % (VW * 1.4) - VW * 0.2;
+    const py = H / 2 - VH / 2 + ((hash(i, 2, 5) * VH * 1.4 - camY * 1.8) % (VH * 1.4) + VH * 1.4) % (VH * 1.4) - VH * 0.2;
     ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px - dx * 40, py - dy * 40); ctx.stroke();
   }
 }
@@ -216,11 +225,11 @@ function update(dt) {
   // Smooth turn input so steering feels weighted, not twitchy.
   const target = steerInput();
   plane.turn += (target - plane.turn) * Math.min(1, TURN_EASE * dt);
-  plane.heading += plane.turn * TURN_RATE * dt;
+  plane.heading += plane.turn * settings.turn * dt;
   plane.bank += (plane.turn - plane.bank) * Math.min(1, 8 * dt);
 
-  plane.x += Math.cos(plane.heading) * plane.speed * dt;
-  plane.y += Math.sin(plane.heading) * plane.speed * dt;
+  plane.x += Math.cos(plane.heading) * settings.speed * dt;
+  plane.y += Math.sin(plane.heading) * settings.speed * dt;
 
   trailTimer += dt;
   if (trailTimer > 0.03) {
@@ -240,13 +249,17 @@ function update(dt) {
 function render() {
   // Camera is locked on the plane, which stays in the middle of the screen.
   const camX = plane.x, camY = plane.y;
+  VW = W / settings.zoom; VH = H / settings.zoom;
   drawSky();
+  ctx.save();
+  ctx.translate(W / 2, H / 2); ctx.scale(settings.zoom, settings.zoom); ctx.translate(-W / 2, -H / 2);
   drawClouds(0, camX, camY);
   drawClouds(1, camX, camY);
   drawTrail(camX, camY);
   drawPlane(plane.bank);
   drawSpeedStreaks(camX, camY);
   drawClouds(2, camX, camY); // near clouds pass over the plane for depth
+  ctx.restore();
 }
 
 function frame(now) {
@@ -268,3 +281,44 @@ titleEl.addEventListener('pointerdown', begin);
 window.addEventListener('keydown', () => { if (!running) begin(); });
 
 requestAnimationFrame(frame);
+
+// ---------- Settings panel ----------
+const $ = id => document.getElementById(id);
+const panelEl = $('settings');
+const fields = {
+  zoom: v => Math.round(v * 100) + '%',
+  turn: v => v.toFixed(1),
+  speed: v => Math.round(v)
+};
+function syncPanel() {
+  for (const k in fields) {
+    $(k).value = settings[k];
+    $(k + 'V').textContent = fields[k](settings[k]);
+  }
+  $('sound').checked = settings.sound;
+}
+for (const k in fields) {
+  $(k).addEventListener('input', () => {
+    settings[k] = parseFloat($(k).value);
+    $(k + 'V').textContent = fields[k](settings[k]);
+    saveSettings();
+  });
+}
+$('sound').addEventListener('change', () => { settings.sound = $('sound').checked; saveSettings(); });
+let wasRunning = false;
+function openSettings(e) {
+  e.stopPropagation();
+  touches.clear();
+  wasRunning = running; running = false;
+  if (audio) audio.ac.suspend();
+  syncPanel();
+  panelEl.classList.add('open');
+}
+function closeSettings() {
+  panelEl.classList.remove('open');
+  running = wasRunning;
+  last = performance.now();
+  if (audio && running) audio.ac.resume();
+}
+$('gear').addEventListener('pointerdown', openSettings);
+$('close').addEventListener('click', closeSettings);
